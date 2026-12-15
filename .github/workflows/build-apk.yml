@@ -1,0 +1,105 @@
+name: Build Optimized Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+
+      - name: Check if Gradle Wrapper JAR exists
+        id: check_wrapper
+        run: |
+          WRAPPER_JAR=$(find . -maxdepth 4 -path "*/gradle/wrapper/gradle-wrapper.jar" | head -n 1)
+          if [ -n "$WRAPPER_JAR" ]; then
+            echo "has_jar=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_jar=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.check_wrapper.outputs.has_jar == 'true' && 'wrapper' || '9.3.1' }}
+
+      - name: Build 120Hz Release-Optimized APK (+ Debug APK)
+        env:
+          GRADLE_OPTS: "-Xmx4g -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
+          STORE_PASSWORD: "androidreleasepassword"
+          KEY_PASSWORD: "androidreleasepassword"
+        run: |
+          SETTINGS_FILE=$(find . -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts not found!" >&2
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          cd "$PROJECT_DIR"
+
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+          [ -f ".env.example" ] || touch .env.example
+
+          # 1. Ensure debug.keystore exists for debugConfig
+          if [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          # 2. Generate deterministic release keystore matching app/build.gradle.kts (alias = "upload")
+          if [ ! -f "my-upload-key.jks" ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storepass "$STORE_PASSWORD" \
+              -alias upload \
+              -keypass "$KEY_PASSWORD" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=ShowRadar Release,O=ShowRadar,C=IN"
+          fi
+          export KEYSTORE_PATH="$(pwd)/my-upload-key.jks"
+
+          # 3. Build Release APK (true 120 FPS Compose speed, zero debug overhead)
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Upload Flagship Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHOWRADAR-120Hz-release-apk
+          path: "**/build/outputs/apk/release/*.apk"
+          if-no-files-found: error
+          retention-days: 30
