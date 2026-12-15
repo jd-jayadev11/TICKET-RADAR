@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Show Radar</string>
+    <string name="brand_header">SHOW RADAR</string>
+    <string name="tab_radar">RADAR</string>
+    <string name="tab_venues">VENUES</string>
+    <string name="tab_console">CONSOLE</string>
+    <string name="cd_theme_switcher">Open Cinephile Theme Switcher</string>
+    <string name="cd_clear_url">Clear target URL</string>
+    <string name="cd_paste_url">Paste target URL from clipboard</string>
+    <string name="cd_search_venues">Search Chennai venues</string>
+    <string name="cd_clear_search">Clear venue search</string>
+    <string name="cd_toggle_favorite">Toggle favorite venue</string>
+    <string name="cd_venue_selected">Toggle venue selection</string>
+    <string name="cd_venue_keywords">Configure venue screen keywords</string>
+    <string name="cd_add_custom_venue">Add custom Chennai venue</string>
+    <string name="cd_sync_directory">Sync live Chennai directory</string>
+    <string name="cd_radar_status_icon">Radar armed status indicator</string>
+    <string name="cd_close_sheet">Close sheet</string>
+    <string name="cd_run_single_poll">Run single dry-run poll</string>
+    <string name="cd_copy_logs">Copy console logs to clipboard</string>
+    <string name="cd_open_seat_map">Open show seat map in browser</string>
+    <string name="cd_unrestrict_battery">Open Android battery optimization exemption prompt</string>
+    <string name="cd_dismiss_warning">Dismiss battery optimization warning</string>
+    <string name="notif_channel_radar_name">Show Radar Active Monitor</string>
+    <string name="notif_channel_radar_desc">Silent persistent status notification while Show Radar monitors showtimes in the background.</string>
+    <string name="notif_channel_alerts_name">Show Radar Ticket Alerts</string>
+    <string name="notif_channel_alerts_desc">High-priority alarm-grade lock-screen notifications when watched movie tickets open or reopen.</string>
+    <string name="notif_action_disarm">DISARM</string>
+    <string name="notif_action_book_seat_map">BOOK SEAT MAP</string>
+    <string name="notif_action_district">DISTRICT</string>
+    <string name="notif_action_mute_show">MUTE SHOW</string>
+    <string name="cd_test_lock_screen_alert">Trigger a 5-second delayed lock-screen alert test</string>
+    <string name="cd_reset_alert_memory">Reset persisted show alert memory</string>
+    <string name="cd_book_alert_show">Open seat map booking page</string>
+    <string name="cd_pick_future_date">Pick a future release date from calendar</string>
+</resources>

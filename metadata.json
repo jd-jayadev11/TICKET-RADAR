@@ -1,0 +1,6 @@
+{
+  "name": "Show Radar",
+  "description": "High-performance Chennai cinema showtime radar with cinephile themes, share-sheet URL parser, and hybrid PVR/Chennai venue picker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
