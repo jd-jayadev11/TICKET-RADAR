@@ -23,6 +23,7 @@ import com.example.model.LogLevel
 import com.example.network.FetchEngine
 import com.example.network.FetchVerdict
 import com.example.util.DateStripGenerator
+import com.example.util.SystemGuardrails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +140,28 @@ class RadarMonitorService : Service() {
                             )
                         }
                         delay(waitSec * 1000L)
+                        continue
+                    }
+
+                    if (!SystemGuardrails.isNetworkAvailable(this@RadarMonitorService)) {
+                        val offlineWaitSec = maxOf(MIN_POLL_SECONDS, persisted.pollIntervalSeconds)
+                        updateNotification(
+                            movieTitle = movieLabel,
+                            statusText = "Offline \u2014 Waiting for network \u2022 Next ~${offlineWaitSec}s"
+                        )
+                        repository.updateServiceStatus {
+                            it.copy(
+                                isServiceRunning = true,
+                                lastVerdictLabel = "OFFLINE",
+                                nextCheckSeconds = offlineWaitSec
+                            )
+                        }
+                        repository.appendLog(
+                            tag = "NETWORK",
+                            message = "OFFLINE \u2014 Waiting for network (WakeLock skipped)",
+                            level = LogLevel.WARN
+                        )
+                        delay(offlineWaitSec * 1000L)
                         continue
                     }
 

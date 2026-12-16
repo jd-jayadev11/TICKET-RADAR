@@ -140,7 +140,7 @@ class RadarRepository private constructor(context: Context) {
         _lastPollSnapshot.value = outcome.snapshot
         appendRawPollLines(outcome.pollLogLines)
         if (outcome.snapshot.stripDates.isNotEmpty()) {
-            _unlockedDateCodes.value = outcome.snapshot.stripDates.toSet()
+            _unlockedDateCodes.update { it + outcome.snapshot.stripDates }
         }
         appendLog(
             tag = "DRY-RUN",

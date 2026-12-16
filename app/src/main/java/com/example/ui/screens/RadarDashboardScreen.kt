@@ -69,6 +69,7 @@ import com.example.model.BackgroundServiceStatus
 import com.example.model.FallbackMode
 import com.example.model.RadarUiState
 import com.example.model.TheatreVenue
+import com.example.ui.components.AutoFitSingleLineText
 import com.example.ui.components.DryRunControlCard
 import com.example.ui.components.LiveShowMatrixCard
 import com.example.ui.components.MovieTargetConfigurationCard
@@ -89,6 +90,7 @@ fun RadarDashboardScreen(
     onTriggerTestAlert: () -> Unit,
     onToggleEnrichFromVenuePage: (Boolean) -> Unit,
     onSelectStripDateAndPoll: (String) -> Unit,
+    onSelectDryRunDate: (String) -> Unit = {},
     onSearchOrUrlInputChange: (String) -> Unit,
     onSelectSearchHit: (MovieSearchHit) -> Unit,
     onLockDirectManualTarget: (title: String, eventCode: String) -> Unit,
@@ -199,8 +201,10 @@ fun RadarDashboardScreen(
                 item(key = "live_show_matrix", contentType = "live_matrix") {
                     LiveShowMatrixCard(
                         snapshot = uiState.lastPollSnapshot,
+                        dryRunSnapshotsByDate = uiState.dryRunSnapshotsByDate,
                         selectedVenueCount = selectedVenues.size,
-                        onSelectStripDateAndPoll = onSelectStripDateAndPoll
+                        onSelectStripDateAndPoll = onSelectStripDateAndPoll,
+                        onSelectDryRunDate = onSelectDryRunDate
                     )
                 }
 
@@ -289,13 +293,11 @@ private fun ArmedStatusBanner(
                                     .clip(CircleShape)
                                     .background(if (isArmed) palette.accent else palette.textMuted)
                             )
-                            Text(
+                            AutoFitSingleLineText(
                                 text = if (isArmed) "RADAR ARMED" else "STANDBY",
                                 style = RadarTextStyles.appBrand.copy(fontSize = 15.sp),
                                 color = if (isArmed) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 12.sp,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             val badgeText = when {

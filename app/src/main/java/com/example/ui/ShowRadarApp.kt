@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -177,7 +178,10 @@ fun ShowRadarApp(
         val palette = LocalRadarPalette.current
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val adaptive = remember(maxWidth) { AdaptiveMetrics.forWidth(maxWidth) }
+            val fontScale = LocalDensity.current.fontScale
+            val adaptive = remember(maxWidth, fontScale) {
+                AdaptiveMetrics.forWidth(maxWidth, fontScale)
+            }
             val useNavRail = adaptive.isExpanded
 
             CompositionLocalProvider(LocalAdaptiveMetrics provides adaptive) {
@@ -245,6 +249,7 @@ fun ShowRadarApp(
                                 onTriggerTestAlert = handleTriggerTestAlertClick,
                                 onToggleEnrichFromVenuePage = viewModel::toggleEnrichFromVenuePage,
                                 onSelectStripDateAndPoll = viewModel::selectSingleDateAndPoll,
+                                onSelectDryRunDate = viewModel::selectDryRunSnapshotDate,
                                 onSearchOrUrlInputChange = viewModel::onSearchOrUrlInputChange,
                                 onSelectSearchHit = viewModel::selectMovieSearchHit,
                                 onLockDirectManualTarget = viewModel::lockDirectManualTarget,

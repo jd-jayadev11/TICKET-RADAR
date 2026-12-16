@@ -69,10 +69,11 @@ class SinglePollEngine(
         venueCode: String,
         lookupKey: String,
         details: EnrichedShowDetails,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        targetDateCode: String = ""
     ) {
         if (lookupKey.isBlank()) return
-        val cacheKey = buildEnrichmentCacheKey(venueCode, lookupKey)
+        val cacheKey = buildEnrichmentCacheKey(venueCode, lookupKey, targetDateCode)
         val existing = sessionEnrichmentCache[cacheKey]
         val mergedScreen = details.screenName.ifBlank { existing?.screenName.orEmpty() }
         val mergedAttrs = details.attributes.ifBlank { existing?.attributes.orEmpty() }
@@ -91,10 +92,11 @@ class SinglePollEngine(
     fun lookupCachedEnrichment(
         venueCode: String,
         lookupKey: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        targetDateCode: String = ""
     ): EnrichedShowDetails? {
         if (lookupKey.isBlank()) return null
-        val entry = sessionEnrichmentCache[buildEnrichmentCacheKey(venueCode, lookupKey)] ?: return null
+        val entry = sessionEnrichmentCache[buildEnrichmentCacheKey(venueCode, lookupKey, targetDateCode)] ?: return null
         val freshPrices = if (entry.categories.isNotEmpty() && (nowMs - entry.pricedAtEpochMs) < PRICE_CACHE_TTL_MS) {
             entry.categories
         } else {
@@ -110,10 +112,11 @@ class SinglePollEngine(
     fun hasFreshCachedEnrichment(
         venueCode: String,
         lookupKey: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        targetDateCode: String = ""
     ): Boolean {
         if (lookupKey.isBlank()) return false
-        val entry = sessionEnrichmentCache[buildEnrichmentCacheKey(venueCode, lookupKey)] ?: return false
+        val entry = sessionEnrichmentCache[buildEnrichmentCacheKey(venueCode, lookupKey, targetDateCode)] ?: return false
         return entry.pricedAtEpochMs > 0L && (nowMs - entry.pricedAtEpochMs) < PRICE_CACHE_TTL_MS
     }
 
@@ -121,8 +124,11 @@ class SinglePollEngine(
         sessionEnrichmentCache.clear()
     }
 
-    private fun buildEnrichmentCacheKey(venueCode: String, lookupKey: String): String =
-        "${venueCode.uppercase(Locale.US)}|${lookupKey.trim()}"
+    private fun buildEnrichmentCacheKey(
+        venueCode: String,
+        lookupKey: String,
+        targetDateCode: String = ""
+    ): String = "${venueCode.uppercase(Locale.US)}|${lookupKey.trim()}|${targetDateCode.trim()}"
 
     suspend fun executeSinglePoll(
         target: MovieTarget,
@@ -359,10 +365,13 @@ class SinglePollEngine(
                 )
             } ?: continue
 
-            val resolvedVenueUrl = targetVenue.customUrl.takeIf { it.isNotBlank() }
+            val rawVenueUrl = targetVenue.customUrl.takeIf { it.isNotBlank() }
                 ?: matchedBmsVenue.venueUrl
-            if (!resolvedVenueUrl.isNullOrBlank()) {
-                discoveredUrls[targetVenue.id] = resolvedVenueUrl
+            val datedVenueUrl = rawVenueUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { BmsParser.applyDateCodeToUrl(it, targetDateCode) }
+            if (!datedVenueUrl.isNullOrBlank()) {
+                discoveredUrls[targetVenue.id] = datedVenueUrl
             }
 
             val showsForDate = matchedBmsVenue.shows.filter { show ->
@@ -375,21 +384,21 @@ class SinglePollEngine(
                     targetVenue = targetVenue,
                     parsedVenue = matchedBmsVenue,
                     effectiveVenueCode = effectiveVenueCode,
-                    resolvedVenueUrl = resolvedVenueUrl,
+                    resolvedVenueUrl = datedVenueUrl,
                     showsForDate = showsForDate
                 )
             )
 
-            if (enrichFromVenuePage && parsedPage.dateOpen && showsForDate.isNotEmpty() && !resolvedVenueUrl.isNullOrBlank()) {
+            if (enrichFromVenuePage && parsedPage.dateOpen && showsForDate.isNotEmpty() && !datedVenueUrl.isNullOrBlank()) {
                 val anyShowNeedsFreshDetails = showsForDate.any { show ->
                     val timeKey = "time:" + ScreenMatcher.norm(show.time)
                     val freshBySession = show.sessionId.isNotBlank() &&
-                        hasFreshCachedEnrichment(effectiveVenueCode, show.sessionId, nowMs)
-                    val freshByTime = hasFreshCachedEnrichment(effectiveVenueCode, timeKey, nowMs)
+                        hasFreshCachedEnrichment(effectiveVenueCode, show.sessionId, nowMs, targetDateCode)
+                    val freshByTime = hasFreshCachedEnrichment(effectiveVenueCode, timeKey, nowMs, targetDateCode)
                     !freshBySession && !freshByTime
                 }
                 if (anyShowNeedsFreshDetails) {
-                    urlsNeedingFetch.add(resolvedVenueUrl)
+                    urlsNeedingFetch.add(datedVenueUrl)
                 }
             }
         }
@@ -419,14 +428,14 @@ class SinglePollEngine(
         for (candidate in matchedCandidates) {
             val targetVenue = candidate.targetVenue
             val matchedBmsVenue = candidate.parsedVenue
-            val resolvedVenueUrl = candidate.resolvedVenueUrl
+            val datedVenueUrl = candidate.resolvedVenueUrl
             val showsForDate = candidate.showsForDate
             val effectiveVenueCode = candidate.effectiveVenueCode
 
-            val freshMap = resolvedVenueUrl?.let { fetchedDetailsByUrl[it] }.orEmpty()
+            val freshMap = datedVenueUrl?.let { fetchedDetailsByUrl[it] }.orEmpty()
             if (freshMap.isNotEmpty()) {
                 for ((key, details) in freshMap) {
-                    cacheEnrichedDetails(effectiveVenueCode, key, details, postFetchNowMs)
+                    cacheEnrichedDetails(effectiveVenueCode, key, details, postFetchNowMs, targetDateCode)
                 }
             }
 
@@ -436,8 +445,8 @@ class SinglePollEngine(
                 val timeKey = "time:" + ScreenMatcher.norm(show.time)
                 val enriched = freshMap[show.sessionId]
                     ?: freshMap[timeKey]
-                    ?: lookupCachedEnrichment(effectiveVenueCode, show.sessionId, postFetchNowMs)
-                    ?: lookupCachedEnrichment(effectiveVenueCode, timeKey, postFetchNowMs)
+                    ?: lookupCachedEnrichment(effectiveVenueCode, show.sessionId, postFetchNowMs, targetDateCode)
+                    ?: lookupCachedEnrichment(effectiveVenueCode, timeKey, postFetchNowMs, targetDateCode)
 
                 if (enriched != null) {
                     anyEnrichedForVenue = true
@@ -467,7 +476,7 @@ class SinglePollEngine(
                     venueCode = effectiveVenueCode,
                     sessionId = show.sessionId,
                     dateCode = show.dateCode.ifBlank { targetDateCode },
-                    venueUrl = resolvedVenueUrl,
+                    venueUrl = datedVenueUrl,
                     primaryUrl = effectiveBmsUrl
                 )
 
@@ -499,7 +508,7 @@ class SinglePollEngine(
                         venueArea = targetVenue.area,
                         bmsCode = targetVenue.bmsCode.ifBlank { matchedBmsVenue.venueCode },
                         districtCode = targetVenue.districtCode,
-                        venueUrl = resolvedVenueUrl,
+                        venueUrl = datedVenueUrl,
                         totalShowsAtVenue = showsForDate.size,
                         matchedShows = matchedShowItems,
                         enrichedFromVenuePage = anyEnrichedForVenue

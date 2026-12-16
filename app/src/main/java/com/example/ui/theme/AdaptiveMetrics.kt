@@ -23,28 +23,31 @@ data class AdaptiveMetrics(
     val isExpanded: Boolean get() = widthClass == ScreenWidthClass.EXPANDED
 
     companion object {
-        fun forWidth(maxWidth: Dp): AdaptiveMetrics = when {
-            maxWidth < 360.dp -> AdaptiveMetrics(
-                widthClass = ScreenWidthClass.COMPACT,
-                screenHorizontalPadding = 12.dp,
-                cardPadding = 12.dp,
-                itemSpacing = 10.dp,
-                maxContentWidth = 720.dp
-            )
-            maxWidth < 600.dp -> AdaptiveMetrics(
-                widthClass = ScreenWidthClass.MEDIUM,
-                screenHorizontalPadding = 16.dp,
-                cardPadding = 16.dp,
-                itemSpacing = 14.dp,
-                maxContentWidth = 720.dp
-            )
-            else -> AdaptiveMetrics(
-                widthClass = ScreenWidthClass.EXPANDED,
-                screenHorizontalPadding = 24.dp,
-                cardPadding = 16.dp,
-                itemSpacing = 16.dp,
-                maxContentWidth = 760.dp
-            )
+        fun forWidth(maxWidth: Dp, fontScale: Float = 1f): AdaptiveMetrics {
+            val effectiveWidth = maxWidth / fontScale.coerceAtLeast(1f)
+            return when {
+                effectiveWidth < 360.dp -> AdaptiveMetrics(
+                    widthClass = ScreenWidthClass.COMPACT,
+                    screenHorizontalPadding = 12.dp,
+                    cardPadding = 12.dp,
+                    itemSpacing = 10.dp,
+                    maxContentWidth = 720.dp
+                )
+                effectiveWidth < 600.dp -> AdaptiveMetrics(
+                    widthClass = ScreenWidthClass.MEDIUM,
+                    screenHorizontalPadding = 16.dp,
+                    cardPadding = 16.dp,
+                    itemSpacing = 14.dp,
+                    maxContentWidth = 720.dp
+                )
+                else -> AdaptiveMetrics(
+                    widthClass = ScreenWidthClass.EXPANDED,
+                    screenHorizontalPadding = 24.dp,
+                    cardPadding = 16.dp,
+                    itemSpacing = 16.dp,
+                    maxContentWidth = 760.dp
+                )
+            }
         }
     }
 }

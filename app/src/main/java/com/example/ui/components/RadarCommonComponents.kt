@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,28 +36,38 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.CinephileTheme
@@ -64,6 +75,64 @@ import com.example.ui.theme.LocalAdaptiveMetrics
 import com.example.ui.theme.LocalRadarPalette
 import com.example.ui.theme.RadarTextStyles
 import com.example.ui.theme.ThemeMode
+import kotlin.math.floor
+
+/**
+ * Lightweight, allocation-free single-line auto-fitting Text that renders on one line
+ * (`maxLines = 1`, `softWrap = false`, `overflow = TextOverflow.Clip`), stepping down by 0.5.sp
+ * (down to [minFontSize] and tightening em letterSpacing slightly if needed) ONLY when
+ * `textLayoutResult.didOverflowWidth` is true. Keyed on `(text, maxWidthConstraints, fontScale)`
+ * so it stabilizes quickly with zero infinite recomposition loops.
+ */
+@Composable
+fun AutoFitSingleLineText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    minFontSize: TextUnit = 10.sp
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthConstraints = constraints.maxWidth
+        var currentFontSize by remember(text, maxWidthConstraints, fontScale, style.fontSize, minFontSize) {
+            mutableStateOf(style.fontSize)
+        }
+        var currentLetterSpacing by remember(text, maxWidthConstraints, fontScale, style.letterSpacing, minFontSize) {
+            mutableStateOf(style.letterSpacing)
+        }
+
+        Text(
+            text = text,
+            style = style.copy(
+                fontSize = currentFontSize,
+                letterSpacing = currentLetterSpacing
+            ),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            onTextLayout = { textLayoutResult ->
+                if (textLayoutResult.didOverflowWidth && currentFontSize > minFontSize) {
+                    val lineRight = runCatching { textLayoutResult.getLineRight(0) }.getOrDefault(0f)
+                    val nextSizeValue = if (maxWidthConstraints in 1 until Int.MAX_VALUE && lineRight > maxWidthConstraints) {
+                        val ratio = (maxWidthConstraints.toFloat() / lineRight) * 0.98f
+                        val snapped = floor((currentFontSize.value * ratio) * 2f) / 2f
+                        minOf(currentFontSize.value - 0.5f, snapped).coerceAtLeast(minFontSize.value)
+                    } else {
+                        (currentFontSize.value - 0.5f).coerceAtLeast(minFontSize.value)
+                    }
+                    if (nextSizeValue < currentFontSize.value) {
+                        currentFontSize = nextSizeValue.sp
+                        if (currentLetterSpacing.isEm && currentLetterSpacing.value > 0.02f) {
+                            currentLetterSpacing = (currentLetterSpacing.value * 0.78f).coerceAtLeast(0.02f).em
+                        }
+                    }
+                }
+            }
+        )
+    }
+}
 
 @Composable
 fun RadarTopBar(
@@ -76,6 +145,7 @@ fun RadarTopBar(
 ) {
     val palette = LocalRadarPalette.current
     val adaptive = LocalAdaptiveMetrics.current
+    val themeSwitcherDesc = stringResource(R.string.cd_theme_switcher)
 
     Surface(
         color = palette.background,
@@ -93,7 +163,7 @@ fun RadarTopBar(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp),
+                        .padding(end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -114,16 +184,15 @@ fun RadarTopBar(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
+                            AutoFitSingleLineText(
                                 text = stringResource(R.string.brand_header),
                                 style = RadarTextStyles.appBrand,
                                 color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 11.sp,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             if (isArmed) {
@@ -137,94 +206,89 @@ fun RadarTopBar(
                                 )
                             }
                         }
-                        Text(
+                        AutoFitSingleLineText(
                             text = "CHENNAI RADAR",
                             style = RadarTextStyles.kicker.copy(fontSize = 9.sp),
                             color = palette.textMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            minFontSize = 7.5.sp
                         )
                     }
                 }
 
-                // Always-visible tactile Light/Dark & Theme Picker pills
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val modeLabel = if (palette.isDark) "DARK" else "LIGHT"
-                    val modeIcon = when {
-                        themeMode == ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                        palette.isDark -> Icons.Rounded.DarkMode
-                        else -> Icons.Rounded.LightMode
-                    }
-
-                    Surface(
-                        onClick = onQuickToggleDarkLight,
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.borderStrong),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("quick_mode_toggle_button")
+                // Sleek tactile Light/Dark & Theme Picker pills (34dp compact height, zero extra horizontal inflation)
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = modeIcon,
-                                contentDescription = "Toggle Light or Dark mode",
-                                tint = palette.accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = modeLabel,
-                                style = RadarTextStyles.pillBadge.copy(fontSize = 9.sp),
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        val modeLabel = if (palette.isDark) "DARK" else "LIGHT"
+                        val modeIcon = when {
+                            themeMode == ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                            palette.isDark -> Icons.Rounded.DarkMode
+                            else -> Icons.Rounded.LightMode
                         }
-                    }
 
-                    Surface(
-                        onClick = onOpenThemeSheet,
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.accentContainer.copy(alpha = if (palette.isDark) 0.5f else 0.7f),
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("open_theme_switcher_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Surface(
+                            onClick = onQuickToggleDarkLight,
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.surface,
+                            border = BorderStroke(1.dp, palette.borderStrong),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .testTag("quick_mode_toggle_button")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent)
-                            )
-                            Text(
-                                text = activeTheme.shortBadge,
-                                style = RadarTextStyles.pillBadge.copy(fontSize = 9.sp),
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = stringResource(R.string.cd_theme_switcher),
-                                tint = palette.accent,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = "Toggle Light or Dark mode",
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = modeLabel,
+                                    style = RadarTextStyles.pillBadge.copy(fontSize = 9.sp),
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenThemeSheet,
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.accentContainer.copy(alpha = if (palette.isDark) 0.5f else 0.7f),
+                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .semantics { contentDescription = themeSwitcherDesc }
+                                .testTag("open_theme_switcher_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.accent)
+                                )
+                                Text(
+                                    text = activeTheme.shortBadge,
+                                    style = RadarTextStyles.pillBadge.copy(fontSize = 9.sp),
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
+                                )
+                            }
                         }
                     }
                 }
@@ -308,13 +372,12 @@ fun RadarSectionHeader(
                     .clip(RoundedCornerShape(2.dp))
                     .background(palette.accent)
             )
-            Text(
+            AutoFitSingleLineText(
                 text = title,
                 style = RadarTextStyles.sectionHeader,
                 color = palette.textSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                minFontSize = 9.sp,
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
         if (!trailingBadge.isNullOrBlank()) {

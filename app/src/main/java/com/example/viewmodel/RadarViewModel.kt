@@ -8,6 +8,7 @@ import com.example.data.MovieSearchHit
 import com.example.data.MovieSearchOutcome
 import com.example.data.RadarRepository
 import com.example.model.FallbackMode
+import com.example.model.LivePollSnapshot
 import com.example.model.LogLevel
 import com.example.model.MovieTarget
 import com.example.model.RadarUiState
@@ -680,7 +681,8 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
                 isResolvingRedirect = false,
                 movieSearchHits = emptyList(),
                 searchFeedbackMessage = null,
-                lastPollSnapshot = null
+                lastPollSnapshot = null,
+                dryRunSnapshotsByDate = emptyMap()
             )
         }
         repository.appendLog("TARGET", "Cleared movie target, search query, and live snapshot", LogLevel.INFO)
@@ -741,6 +743,13 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectDryRunSnapshotDate(dateCode: String) {
+        val chosenSnapshot = _uiState.value.dryRunSnapshotsByDate[dateCode] ?: return
+        _uiState.update { state ->
+            state.copy(lastPollSnapshot = chosenSnapshot)
+        }
+    }
+
     fun runSinglePollDryRun() {
         val currentState = _uiState.value
         if (currentState.isPollingSingleRun) return
@@ -757,28 +766,53 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val selectedVenues = currentState.venues.filter { it.isSelected }
-        val activeDateCode = activePrimaryDateCode()
+        val datesToPoll = currentState.movieTarget.selectedDateCodes
+            .map { it.trim() }
+            .filter { it.length == 8 }
+            .sorted()
+            .ifEmpty { listOf(activePrimaryDateCode()) }
+            .take(4)
 
         viewModelScope.launch {
             _uiState.update { it.copy(isPollingSingleRun = true) }
             repository.appendLog(
                 tag = "DRY-RUN",
-                message = "Polling date=$activeDateCode \u2022 ${selectedVenues.size} selected venue(s) \u2022 enrich=${currentState.enrichFromVenuePage}",
+                message = "Polling ${datesToPoll.size} date(s) [${datesToPoll.joinToString(",")}] \u2022 ${selectedVenues.size} selected venue(s) \u2022 enrich=${currentState.enrichFromVenuePage}",
                 level = LogLevel.INFO
             )
 
-            val outcome = pollEngine.executeSinglePoll(
-                target = currentState.movieTarget,
-                selectedVenues = selectedVenues,
-                formatFilters = currentState.selectedFormatFilters,
-                fallbackMode = currentState.fallbackMode,
-                enrichFromVenuePage = currentState.enrichFromVenuePage,
-                targetDateCode = activeDateCode
-            )
+            val snapshotsByDate = LinkedHashMap<String, LivePollSnapshot>(datesToPoll.size)
+            val combinedDiscoveredUrls = LinkedHashMap<String, String>()
+            var lastEngineUsed = com.example.network.FetchEngine.OKHTTP
+            var lastOutcome: com.example.engine.SinglePollOutcome? = null
 
-            val updatedVenues = if (outcome.discoveredVenueUrls.isNotEmpty()) {
+            for ((idx, dateCode) in datesToPoll.withIndex()) {
+                val outcome = pollEngine.executeSinglePoll(
+                    target = currentState.movieTarget,
+                    selectedVenues = selectedVenues,
+                    formatFilters = currentState.selectedFormatFilters,
+                    fallbackMode = currentState.fallbackMode,
+                    enrichFromVenuePage = currentState.enrichFromVenuePage,
+                    targetDateCode = dateCode
+                )
+                lastOutcome = outcome
+                lastEngineUsed = outcome.engineUsed
+                snapshotsByDate[dateCode] = outcome.snapshot
+                outcome.discoveredVenueUrls.forEach { (venueId, url) ->
+                    combinedDiscoveredUrls.putIfAbsent(venueId, url)
+                }
+
+                // CRITICAL DRY-RUN RULE: Never touch persisted watchState / diff memory during dry runs
+                repository.recordDryRunPollOutcome(outcome)
+
+                if (idx < datesToPoll.lastIndex) {
+                    delay(400L)
+                }
+            }
+
+            val updatedVenues = if (combinedDiscoveredUrls.isNotEmpty()) {
                 _uiState.value.venues.map { venue ->
-                    val foundUrl = outcome.discoveredVenueUrls[venue.id]
+                    val foundUrl = combinedDiscoveredUrls[venue.id]
                     if (venue.customUrl.isBlank() && !foundUrl.isNullOrBlank()) {
                         venue.copy(customUrl = foundUrl)
                     } else {
@@ -793,23 +827,45 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
                 dataStore.saveVenues(updatedVenues)
             }
 
-            // CRITICAL DRY-RUN RULE: Never touch persisted watchState / diff memory during dry runs
-            repository.recordDryRunPollOutcome(outcome)
-            repository.updateServiceStatus { it.copy(lastEngineTag = outcome.engineUsed.shortTag) }
+            repository.updateServiceStatus { it.copy(lastEngineTag = lastEngineUsed.shortTag) }
 
-            val snap = outcome.snapshot
+            val allSnapshots = snapshotsByDate.values.toList()
+            val primarySnap = allSnapshots.firstOrNull { it.totalMatchedShows > 0 }
+                ?: allSnapshots.firstOrNull { it.dateOpen }
+                ?: lastOutcome?.snapshot
+
+            val totalMatchedAcrossDates = allSnapshots.sumOf { it.totalMatchedShows }
+            val totalLatencyMs = allSnapshots.sumOf { it.latencyMs }
             val banner = when {
-                snap.errorMessage != null -> "POLL ${snap.verdict.shortLabel} [${outcome.engineUsed.shortTag}] (${snap.latencyMs}ms)"
-                !snap.bookingsOpenCitywide -> "STANDBY [${outcome.engineUsed.shortTag}] \u2014 BOOKINGS NOT OPEN YET (${snap.latencyMs}ms)"
-                !snap.dateOpen -> "DATE ${snap.targetDateCode} NOT OPEN YET (${snap.stripDates.size} OPEN DATES FOUND)"
-                else -> "POLL OK [${outcome.engineUsed.shortTag}] \u2022 ${snap.totalMatchedShows} MATCHED SHOWS (${snap.latencyMs}ms)"
+                primarySnap == null -> "DRY-RUN COMPLETE"
+                allSnapshots.size == 1 -> when {
+                    primarySnap.errorMessage != null ->
+                        "POLL ${primarySnap.verdict.shortLabel} [${lastEngineUsed.shortTag}] (${primarySnap.latencyMs}ms)"
+                    !primarySnap.bookingsOpenCitywide ->
+                        "STANDBY [${lastEngineUsed.shortTag}] \u2014 BOOKINGS NOT OPEN YET (${primarySnap.latencyMs}ms)"
+                    !primarySnap.dateOpen ->
+                        "DATE ${primarySnap.targetDateCode} NOT OPEN YET (${primarySnap.stripDates.size} OPEN DATES FOUND)"
+                    else ->
+                        "POLL OK [${lastEngineUsed.shortTag}] \u2022 ${primarySnap.totalMatchedShows} MATCHED SHOWS (${primarySnap.latencyMs}ms)"
+                }
+                else -> when {
+                    allSnapshots.all { !it.bookingsOpenCitywide && it.errorMessage == null } ->
+                        "STANDBY [${lastEngineUsed.shortTag}] \u2014 ${allSnapshots.size} DATES WATCHING (${totalLatencyMs}ms)"
+                    totalMatchedAcrossDates > 0 ->
+                        "POLL OK [${lastEngineUsed.shortTag}] \u2022 $totalMatchedAcrossDates SHOWS ACROSS ${allSnapshots.size} DATES"
+                    primarySnap.errorMessage != null ->
+                        "POLL ${primarySnap.verdict.shortLabel} [${lastEngineUsed.shortTag}] (${primarySnap.latencyMs}ms)"
+                    else ->
+                        "POLLED ${allSnapshots.size} DATES [${lastEngineUsed.shortTag}] \u2022 ${allSnapshots.count { it.dateOpen }} OPEN"
+                }
             }
 
             _uiState.update { state ->
                 state.copy(
                     isPollingSingleRun = false,
                     venues = updatedVenues,
-                    lastPollSnapshot = snap,
+                    lastPollSnapshot = primarySnap,
+                    dryRunSnapshotsByDate = snapshotsByDate,
                     transientBannerMessage = banner
                 )
             }

@@ -234,6 +234,7 @@ data class RadarUiState(
     val isPollingSingleRun: Boolean = false,
     val isTestAlertCountdownActive: Boolean = false,
     val lastPollSnapshot: LivePollSnapshot? = null,
+    val dryRunSnapshotsByDate: Map<String, LivePollSnapshot> = emptyMap(),
     val unlockedDateCodes: Set<String> = emptySet(),
     val recentAlerts: List<AlertHistoryItem> = emptyList(),
     val serviceStatus: BackgroundServiceStatus = BackgroundServiceStatus(),

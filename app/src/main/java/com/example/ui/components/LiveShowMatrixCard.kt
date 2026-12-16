@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.engine.AlertDiffEngine
 import com.example.model.LivePollSnapshot
 import com.example.model.MatchedShowItem
 import com.example.model.MatchedVenueGroup
@@ -286,8 +289,10 @@ fun DryRunControlCard(
 @Composable
 fun LiveShowMatrixCard(
     snapshot: LivePollSnapshot?,
+    dryRunSnapshotsByDate: Map<String, LivePollSnapshot> = emptyMap(),
     selectedVenueCount: Int,
     onSelectStripDateAndPoll: (String) -> Unit,
+    onSelectDryRunDate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalRadarPalette.current
@@ -307,6 +312,63 @@ fun LiveShowMatrixCard(
 
         Spacer(modifier = Modifier.height(10.dp))
         StatusLegendRow()
+
+        if (dryRunSnapshotsByDate.size > 1) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val sortedEntries = dryRunSnapshotsByDate.entries.sortedBy { it.key }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dry_run_date_tabs_row")
+            ) {
+                items(
+                    items = sortedEntries,
+                    key = { it.key }
+                ) { (dateCode, dateSnap) ->
+                    val isActiveTab = snapshot?.targetDateCode == dateCode
+                    val shortDate = AlertDiffEngine.formatDateLabel(dateCode)
+                    val tabBadge = when {
+                        dateSnap.errorMessage != null -> "ERR"
+                        !dateSnap.bookingsOpenCitywide -> "WAIT"
+                        !dateSnap.dateOpen -> "CLOSED"
+                        else -> "${dateSnap.totalMatchedShows} SHOWS"
+                    }
+                    Surface(
+                        onClick = { onSelectDryRunDate(dateCode) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isActiveTab) palette.accentContainer else palette.surfaceElevated,
+                        border = BorderStroke(
+                            width = if (isActiveTab) 1.5.dp else 1.dp,
+                            color = if (isActiveTab) palette.accent else palette.borderStrong
+                        ),
+                        modifier = Modifier.testTag("dry_run_date_tab_$dateCode")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = shortDate,
+                                style = RadarTextStyles.kicker.copy(fontSize = 9.sp),
+                                color = if (isActiveTab) palette.accent else palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = tabBadge,
+                                style = RadarTextStyles.monoCode.copy(fontSize = 9.sp),
+                                color = if (dateSnap.totalMatchedShows > 0) palette.statusAvailable else palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         when {

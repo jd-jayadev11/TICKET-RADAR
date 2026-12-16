@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,10 +105,17 @@ fun MovieTargetConfigurationCard(
     val palette = LocalRadarPalette.current
     val clipboardManager = LocalClipboardManager.current
     val target = uiState.movieTarget
+    val isLockedTarget = target.isTargetLocked || target.resolvedPollingUrl.isNotBlank()
 
     var showResolvedUrl by rememberSaveable { mutableStateOf(false) }
     var showDirectEtEntry by rememberSaveable { mutableStateOf(false) }
     var showFutureDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTitleAndDistrictEditor by rememberSaveable {
+        mutableStateOf(!isLockedTarget || target.fallbackDistrictUrl.isNotBlank())
+    }
+    LaunchedEffect(isLockedTarget) {
+        showTitleAndDistrictEditor = !isLockedTarget || target.fallbackDistrictUrl.isNotBlank()
+    }
     var directTitle by rememberSaveable { mutableStateOf("") }
     var directEtCode by rememberSaveable { mutableStateOf("") }
 
@@ -207,16 +215,16 @@ fun MovieTargetConfigurationCard(
 
         if (uiState.cachedCatalogCount > 0 || uiState.isWarmingCatalog) {
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
+            AutoFitSingleLineText(
                 text = if (uiState.isWarmingCatalog && uiState.cachedCatalogCount == 0) {
-                    "SYNCING CHENNAI NOW SHOWING + COMING SOON CATALOG..."
+                    "SYNCING CHENNAI LIVE CATALOG..."
                 } else {
-                    "CHENNAI LIVE CATALOG: ${uiState.cachedCatalogCount} MOVIES CACHED \u2022 0MS AUTOCOMPLETE"
+                    "LIVE CATALOG: ${uiState.cachedCatalogCount} CHENNAI MOVIES \u2022 0MS READY"
                 },
                 style = RadarTextStyles.monoCode.copy(fontSize = 10.sp),
                 color = palette.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                minFontSize = 8.5.sp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -496,12 +504,11 @@ fun MovieTargetConfigurationCard(
                         tint = palette.accent,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text(
+                    AutoFitSingleLineText(
                         text = lockLabel,
                         style = RadarTextStyles.pillBadge,
                         color = palette.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.5.sp,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -597,98 +604,146 @@ fun MovieTargetConfigurationCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Editable Movie Name Display
-        OutlinedTextField(
-            value = target.movieName,
-            onValueChange = onMovieNameChange,
-            singleLine = true,
-            label = {
-                Text(
-                    text = "MOVIE TITLE",
-                    style = RadarTextStyles.kicker,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            placeholder = {
-                Text(
-                    text = "e.g. Avengers: Doomsday",
-                    style = RadarTextStyles.bodySecondary,
-                    color = palette.textMuted
-                )
-            },
-            leadingIcon = {
+        // Collapsible Title & District Fallback Drawer (collapsed by default once locked to keep Date Strip + Dry-Run above the fold)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.surfaceElevated)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                .clickable { showTitleAndDistrictEditor = !showTitleAndDistrictEditor }
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .testTag("edit_title_district_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.LocalMovies,
                     contentDescription = null,
                     tint = palette.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-            },
-            textStyle = RadarTextStyles.cardTitle.copy(color = palette.textPrimary),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = palette.accent,
-                unfocusedBorderColor = palette.border,
-                focusedContainerColor = palette.surfaceElevated,
-                unfocusedContainerColor = palette.surfaceElevated,
-                focusedLabelColor = palette.accent,
-                unfocusedLabelColor = palette.textMuted,
-                cursorColor = palette.accent
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("movie_name_input")
-        )
-
-        // Optional District Fallback URL when using BMS Primary
-        if (target.platform != SourcePlatform.DISTRICT) {
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = target.fallbackDistrictUrl,
-                onValueChange = onFallbackDistrictUrlChange,
-                singleLine = true,
-                label = {
-                    Text(
-                        text = "DISTRICT FALLBACK URL",
-                        style = RadarTextStyles.kicker,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                placeholder = {
-                    Text(
-                        text = "https://www.district.in/movies/...",
-                        style = RadarTextStyles.bodySecondary,
-                        color = palette.textMuted
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.AlternateEmail,
-                        contentDescription = null,
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(17.dp)
-                    )
-                },
-                textStyle = RadarTextStyles.monoCode.copy(color = palette.textPrimary),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.border,
-                    focusedContainerColor = palette.surfaceElevated,
-                    unfocusedContainerColor = palette.surfaceElevated,
-                    focusedLabelColor = palette.accent,
-                    unfocusedLabelColor = palette.textMuted,
-                    cursorColor = palette.accent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("fallback_district_url_input")
+                AutoFitSingleLineText(
+                    text = "EDIT TITLE & DISTRICT FALLBACK",
+                    style = RadarTextStyles.kicker,
+                    color = palette.textPrimary,
+                    minFontSize = 8.5.sp,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            Icon(
+                imageVector = if (showTitleAndDistrictEditor) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(18.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        AnimatedVisibility(visible = showTitleAndDistrictEditor) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Editable Movie Name Display
+                OutlinedTextField(
+                    value = target.movieName,
+                    onValueChange = onMovieNameChange,
+                    singleLine = true,
+                    label = {
+                        Text(
+                            text = "MOVIE TITLE",
+                            style = RadarTextStyles.kicker,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = "e.g. Avengers: Doomsday",
+                            style = RadarTextStyles.bodySecondary,
+                            color = palette.textMuted
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalMovies,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    textStyle = RadarTextStyles.cardTitle.copy(color = palette.textPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedContainerColor = palette.surfaceElevated,
+                        unfocusedContainerColor = palette.surfaceElevated,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textMuted,
+                        cursorColor = palette.accent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("movie_name_input")
+                )
+
+                // Optional District Fallback URL when using BMS Primary
+                if (target.platform != SourcePlatform.DISTRICT) {
+                    OutlinedTextField(
+                        value = target.fallbackDistrictUrl,
+                        onValueChange = onFallbackDistrictUrlChange,
+                        singleLine = true,
+                        label = {
+                            Text(
+                                text = "DISTRICT FALLBACK URL",
+                                style = RadarTextStyles.kicker,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = "https://www.district.in/movies/...",
+                                style = RadarTextStyles.bodySecondary,
+                                color = palette.textMuted
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.AlternateEmail,
+                                contentDescription = null,
+                                tint = palette.textMuted,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        },
+                        textStyle = RadarTextStyles.monoCode.copy(color = palette.textPrimary),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedContainerColor = palette.surfaceElevated,
+                            unfocusedContainerColor = palette.surfaceElevated,
+                            focusedLabelColor = palette.accent,
+                            unfocusedLabelColor = palette.textMuted,
+                            cursorColor = palette.accent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fallback_district_url_input")
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Dynamic 10-Day Multi-Select Date Strip (auto-syncs resolved /buytickets/ date code)
         Row(
